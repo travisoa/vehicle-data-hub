@@ -28,6 +28,7 @@ LOGIC_FILES = (
     'miit_gonggao/collection_status.py', 'miit_gonggao/collection_inventory.py',
     'miit_gonggao/collection_coverage.py', 'miit_gonggao/collection_tracking.py',
     'miit_gonggao/collection_recovery.py', 'miit_gonggao/chassis_energy.py',
+    'miit_gonggao/detail_pages.py',
     'miit_gonggao/core.py',
     'miit_gonggao/vehicle_categories.py', 'miit_gonggao/vehicle_classification.py',
     'scripts/announcement_catalog_gap.py',

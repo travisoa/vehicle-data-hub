@@ -20,6 +20,7 @@ from miit_gonggao import collection_tracking as T
 from miit_gonggao.chassis_energy import (
     ENERGY_SOURCE as CHASSIS_ENERGY_SOURCE, load_chassis_products, vehicle_energy_from_chassis,
 )
+from miit_gonggao.detail_pages import load_details as load_detail_pages, supplement_chassis
 from miit_gonggao.collection_coverage import best_model_outcomes, coverage_buckets
 from miit_gonggao.collection_recovery import recovery_summary
 from miit_gonggao.core import safe_part
@@ -398,6 +399,7 @@ def compute_inventory(db_path: Path, catalog_db: Path, cache_dir: Path, pdf_root
         latest_batch = T.latest_formal_batch(con)
         coverage = coverage_buckets(con, catalog_db)
         chassis_products = load_chassis_products(con)
+        detail_pages = load_detail_pages(con)
         slots = []
         if last_run:
             slots = con.execute(
@@ -466,15 +468,16 @@ def compute_inventory(db_path: Path, catalog_db: Path, cache_dir: Path, pdf_root
         db_batch = found['batch'] if found else None
         db_path_rel = found['relative_path'] if found else None
         cat_energy = catalog_energy.get(model.upper(), ('', ''))[0]
-        if found and found['fields']:
-            energy, esource = normalize_energy(found['fields'].get('fuel_type', ''), found['name'] or name,
-                                               found['fields'].get('model_full', ''), cat_energy)
-            if energy == '未知':
-                derived = vehicle_energy_from_chassis(found['fields'], chassis_products)
-                if derived.energy:
-                    energy, esource = derived.energy, CHASSIS_ENERGY_SOURCE
-        else:
-            energy, esource = normalize_energy('', name, '', cat_energy)
+        # 参数页出错（is_pdf=0）的常规采集不写 announcement_fields，字段为空也要走底盘判定，
+        # 否则经确认取回的详情页底盘只在站点构库生效，收录统计仍算「未知」。
+        own_fields = found['fields'] if found else {}
+        energy, esource = normalize_energy(own_fields.get('fuel_type', ''), (found['name'] if found else '') or name,
+                                           own_fields.get('model_full', ''), cat_energy)
+        if found and energy == '未知':
+            derived = vehicle_energy_from_chassis(supplement_chassis(own_fields, detail_pages.get(pid)),
+                                                  chassis_products)
+            if derived.energy:
+                energy, esource = derived.energy, CHASSIS_ENERGY_SOURCE
         # A later out-of-scope fuel batch must not hide an authorized non-NEV occurrence.
         authorized = {value for value in entry['batches'] if non_nev_batch(value)}
         if energy_group(energy) != '新能源' and authorized:

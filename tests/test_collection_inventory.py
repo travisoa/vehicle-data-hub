@@ -67,7 +67,8 @@ class InventoryFixture:
                         (run, vid, status))
 
     def announcement(self, row, *, body=PDF, is_pdf=1, fields=None, parse_error='', error='',
-                     size=None, relative=None, document=True, stored_hash='deliberately-not-verified'):
+                     size=None, relative=None, document=True, stored_hash='deliberately-not-verified',
+                     fields_row=True):
         vid = self.vehicle(row['clxh'])
         relative = relative or f"documents/{row['cpid']}.pdf"
         if body is not None:
@@ -85,8 +86,9 @@ class InventoryFixture:
                             'downloaded_at,error) VALUES(?,?,?,?,?,?,?)',
                             (aid, relative, is_pdf, size if size is not None else len(body or b''),
                              stored_hash, '2026-09-12T10:10:00Z', error))
-            con.execute('INSERT INTO announcement_fields VALUES(?,?,?)',
-                        (aid, json.dumps({'fuel_type': '电'} if fields is None else fields), parse_error))
+            if fields_row:  # 常规采集遇到参数页出错（is_pdf=0）时不写解析字段行
+                con.execute('INSERT INTO announcement_fields VALUES(?,?,?)',
+                            (aid, json.dumps({'fuel_type': '电'} if fields is None else fields), parse_error))
 
     def event(self, model, batch=409, pid='', event_date='2026-09-12', next_check='',
               kind='formal', name='纯电动载货汽车'):
@@ -173,6 +175,32 @@ def test_converted_vehicle_energy_follows_the_referenced_chassis(data):
         chassis_energy.ensure_schema(con)
         con.execute("INSERT INTO chassis_products(product_id,model_code,batch,data_tag,fuel_type,status,checked_at) "
                     "VALUES('3316095','CA1180P62K1L4A1E6',409,'D','柴油','ok','2026-09-12')")
+    assert totals() == {'nev': 0, 'fuel_authorized': 1, 'unknown_authorized': 0}
+
+
+def test_detail_page_chassis_counts_once_fetched(data):
+    """参数页取不到的改装车：身份核对通过的详情页所列底盘 ID 与站点构库一样参与底盘判定。"""
+    from miit_gonggao import chassis_energy, collection_status, detail_pages
+
+    assert 'miit_gonggao/detail_pages.py' in collection_status.LOGIC_FILES
+    row = product('Y2', 'CL5045TQZ6APZ', name='清障车', batch=412)
+    data.announcement(row, body=b'<html>error</html>', is_pdf=0, fields_row=False)
+    data.cache_batch(412, [row])
+
+    def totals():
+        return {key: value['total'] for key, value in data.compute()[0]['in_scope_totals'].items()}
+
+    with sqlite3.connect(data.db) as con:
+        chassis_energy.ensure_schema(con)
+        detail_pages.ensure_schema(con)
+        con.execute("INSERT INTO chassis_products(product_id,model_code,batch,data_tag,fuel_type,status,checked_at) "
+                    "VALUES('3671298','YTQ1041KK332',411,'D','柴油','ok','2026-09-12')")
+        con.execute("INSERT INTO announcement_detail_pages(product_id,model_code,batch,fields_json,status,checked_at) "
+                    "VALUES('Y2','CL5045TQZ6APZ',412,?,'mismatch','2026-09-12')",
+                    (json.dumps({'产品ID': 'Y2', '底盘ID': '3671298'}, ensure_ascii=False),))
+    assert totals() == {'nev': 0, 'fuel_authorized': 0, 'unknown_authorized': 1}  # 身份不符的不参与判定
+    with sqlite3.connect(data.db) as con:
+        con.execute("UPDATE announcement_detail_pages SET status='ok'")
     assert totals() == {'nev': 0, 'fuel_authorized': 1, 'unknown_authorized': 0}
 
 

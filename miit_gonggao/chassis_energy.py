@@ -13,6 +13,9 @@
 整车须在车辆名称中写明动力，名称没写而底盘是新能源，说明引用关系或资料有矛盾，保持「未知」。
 引用多个底盘时，每个底盘都须判定为燃油才归类。
 
+参数页由官方生成出错、站内没有 PDF 的改装车，经用户确认后改取官方详情页列出的底盘 ID
+（见 ``detail_pages``）；参数页自己的底盘引用始终优先。
+
 ``main.py gonggao chassis-energy`` 默认只统计待查底盘，``--apply`` 才请求官方详情并写入业务库
 ``chassis_products`` 表；网站构库只读这张表。
 """
@@ -213,14 +216,20 @@ def _catalog_energy(catalog_db: Path) -> dict[str, tuple[str, str]]:
 
 
 def pending_vehicles(conn: sqlite3.Connection, catalog_db: Path) -> list[dict[str, Any]]:
-    """整车范围内、自身资料判不出动力且引用了底盘的公告（与站点构库同一判定顺序）。"""
+    """整车范围内、自身资料判不出动力且引用了底盘的公告（与站点构库同一判定顺序）。
+
+    参数页取不到的改装车，底盘引用来自经用户确认取回的官方详情页（detail_pages）。"""
+    from miit_gonggao import detail_pages
+
     catalog = _catalog_energy(catalog_db)
+    details = detail_pages.load_details(conn)
     result = []
     for pid, row_model, row_name, raw_json, fields_json in conn.execute(
         "SELECT a.source_product_id, a.model_code, a.product_name, a.raw_json, f.fields_json "
-        "FROM announcements a JOIN announcement_fields f ON f.announcement_id = a.id"
+        # 参数页出错的常规采集没有 announcement_fields 行，底盘引用只能来自详情页，须左连接
+        "FROM announcements a LEFT JOIN announcement_fields f ON f.announcement_id = a.id"
     ):
-        fields = json.loads(fields_json or "{}")
+        fields = detail_pages.supplement_chassis(json.loads(fields_json or "{}"), details.get(str(pid)))
         refs = chassis_refs(fields)
         if not refs:
             continue

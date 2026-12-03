@@ -325,7 +325,7 @@ powershell -ExecutionPolicy Bypass -File scripts\bootstrap.ps1
 | --- | --- |
 | `fetch <车型>...` | 按统一车型档案同时抓取两个来源 |
 | `autohome ...` | 汽车之家配置抓取完整 CLI（`--models`、`--capture-file`、`--cookies`、`--browser-login` 等） |
-| `gonggao ...` | 工信部公告查询完整 CLI（含 `collect`、`query`、`changes`、`profiles`、`jianmian`、`photos refresh`、`chassis-energy` 子命令） |
+| `gonggao ...` | 工信部公告查询完整 CLI（含 `collect`、`query`、`changes`、`profiles`、`jianmian`、`photos refresh`、`chassis-energy`、`detail-pages` 子命令） |
 | `review <车型/PDF>...` | 公告参数页 PDF 转公告参数 Excel（[详解](#公告参数表review)） |
 | `report <车型> --vs ...` | 口碑与销量竞品对标 HTML 报告（[详解](#竞品对标报告report)） |
 | `profiles` | 列出统一车型档案 |
@@ -552,6 +552,13 @@ Website 构库读取该表判定整车动力，`energy_source` 记为 `chassis_a
   连续失败 3 次恢复默认间隔、20 次停止；`--limit` 限制本次查询数。实际写库后自动刷新持久收录统计（`collection_inventory`
   同样读取 `chassis_products` 判定改装整车动力，`chassis_energy.py` 已纳入统计规则签名）。结果与判定覆盖写入
   `var/runs/<时间>-chassis-energy/result.json`。只写 `chassis_products`，不改公告记录、PDF 解析字段和原件。
+- **参数页取不到时（改取详情页须用户确认）**：少数产品的参数页由官方生成出错（返回「获取参数页发生错误」网页，
+  `documents.is_pdf=0`），站内无从得知底盘。`main.py gonggao detail-pages` 默认列出这类汽车整车（自身判不出动力、
+  没有底盘引用）作为候选，不发请求。详情页不是公告原文（「底盘型号及企业」只写企业名，只有底盘 ID 可用），
+  哪些产品改从详情页取由用户逐个确认，确认后用 `--apply <产品ID> ...` 点名取回，不点名的不取、不在候选里的拒绝。
+  取官方详情页 `queryCpData` 后核对产品 ID、批次和车辆型号，存入业务库 `announcement_detail_pages`；核对通过的记录
+  直接把底盘 ID 补作底盘引用，身份不符、查无或失败的不用。参数页自己的引用始终优先；底盘须已在 `chassis_products` 中，
+  否则仍判不出。`chassis-energy`、收录统计和 Website 构库共用这条规则，`detail_pages.py` 已纳入统计规则签名，取回后刷新收录统计。
 
 ### 下载记录与数据目录
 
@@ -871,6 +878,7 @@ cp data/vehicle_profiles.example.json data/vehicle_profiles.json
 │   ├── images.py              # 详情页原图、同源会话、图片校验与索引
 │   ├── photo_refresh.py       # 重新发布后把已有图库更新到当前批次（gonggao photos refresh）
 │   ├── chassis_energy.py      # 改装车按引用底盘公告判定动力（gonggao chassis-energy）
+│   ├── detail_pages.py        # 参数页取不到时经用户确认取详情页补底盘引用（gonggao detail-pages）
 │   ├── jianmian.py            # 减免购置税/车船税目录抓取、解析、SQLite 与 Excel
 │   └── review_export.py       # 公告参数页 PDF 转公告参数 Excel
 ├── benchmark/                 # 竞品对标
