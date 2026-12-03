@@ -325,7 +325,7 @@ powershell -ExecutionPolicy Bypass -File scripts\bootstrap.ps1
 | --- | --- |
 | `fetch <车型>...` | 按统一车型档案同时抓取两个来源 |
 | `autohome ...` | 汽车之家配置抓取完整 CLI（`--models`、`--capture-file`、`--cookies`、`--browser-login` 等） |
-| `gonggao ...` | 工信部公告查询完整 CLI（含 `collect`、`query`、`changes`、`profiles`、`jianmian` 子命令） |
+| `gonggao ...` | 工信部公告查询完整 CLI（含 `collect`、`query`、`changes`、`profiles`、`jianmian`、`photos refresh`、`chassis-energy` 子命令） |
 | `review <车型/PDF>...` | 公告参数页 PDF 转公告参数 Excel（[详解](#公告参数表review)） |
 | `report <车型> --vs ...` | 口碑与销量竞品对标 HTML 报告（[详解](#竞品对标报告report)） |
 | `profiles` | 列出统一车型档案 |
@@ -406,6 +406,14 @@ powershell -ExecutionPolicy Bypass -File scripts\bootstrap.ps1
   退出码按产品计：0 全部取得图片或核验无图，1 没有任何产品完成，2 部分产品完成、另有失败。
 - **重试**：固定清单采集和近期公告跟踪遇到“已有有效 PDF、上次图片获取失败”的产品，只重取图片，
   不重下 PDF。没有图片索引的历史产品不补采，新增能力不会扩大历史采集范围。
+- **重新发布后更新**：同一产品 ID 在新批次重新发布后（重新发布刷新常按 `--no-images` 只取 PDF），
+  `gonggao photos refresh` 取当前批次详情页的官方照片，
+  按 SHA-256 与该产品较早批次的已核验图库比对：未变的照片从旧图库硬链接复用，新增或变化的才下载，
+  结果发布到当前批次 PDF 目录的图库；旧批次图库原样保留，被替换的当前索引先存为 `manifest_<时间>.json`。
+  候选只限较早批次有照片、当前批次还没有结论性图库的产品，不扩大取图范围；`--product-id` 可重复，
+  点名的产品即使当前已有图库也重新核对，与官方一致时不改文件。它也是单独取图，须用户明确指令：
+  默认只列名单、不发请求，获授权后加 `--apply`，沿用采集排他锁与请求节流（`--min-interval/--max-interval`），
+  结果写入 `var/runs/<时间>-photo-refresh/result.json`。取图失败只追加失败索引，不替换已有的结论性当前索引。
 - **关闭**：`gonggao collect`、`collection_tracking collect` 与 `query --download` 可加 `--no-images`，
   本进程只下载 PDF，也不检查或重试图片。
 - **批量采集**：`store_announcement` 移交图片暂存文件，图片异常不回滚 PDF，结果的 `image_failed`
@@ -524,6 +532,26 @@ Website 收录范围由其 `docs/collection-boundary.md` 定义：新能源整�
 留档失败不会改库，计划后字段或文档登记改变则整批回滚。`summary.json` 的 `phase=prepared`
 表示已保存计划但结果未确认，`completed` 才包含已提交条数；中断后先读回业务库确认，勿把准备阶段当成功。
 写回成功后统一刷新一次收录统计。PDF 原件、图片与文档登记保持不变。
+
+### 改装车动力（据底盘公告判定）
+
+二类底盘改装的整车，参数页通常不印燃料种类，产品名称也不写动力，`normalize_energy` 只能判为「未知」。
+`main.py gonggao chassis-energy` 按这些整车引用的底盘产品 ID 去重补查底盘公告，把燃料种类等写入业务库
+`chassis_products` 表（底盘 ID、型号、批次、类别、燃料种类、排放标准、发动机型号及查询结局）。
+Website 构库读取该表判定整车动力，`energy_source` 记为 `chassis_announcement`，页面显示「据底盘公告判定」。
+
+- **判定规则**（`vehicle_energy_from_chassis`）：引用的每个底盘都须判为燃油才归类；所有引用均在底盘名称写明柴油、
+  天然气、甲醇或不含「电」的双燃料/两用燃料时不必查询（含「电」的双燃料走混合动力判定）。新能源和普通混合动力整车须在自身名称写明，
+  名称没写而底盘是新能源或混动的视为引用矛盾，保持「未知」。同一底盘产品 ID 改燃料须另报新型号，因此按产品 ID 判定。
+- **底盘定位**：先查完整批次缓存（`downloads/announcement_batches/`），没有再按底盘型号不带批次查询，
+  按产品 ID 与型号取最新一次发布，再用该次发布的批次请求详情，核对 ID、批次和型号。改装车参数页的底盘型号栏会截断
+  长型号（如 `CA1180P28K2L4BE6A8` 实为 `CA1180P28K2L4BE6A81`），身份以产品 ID 为准，引用型号是官方型号的前缀
+  （至少 12 位）也算相符，表里存官方完整型号。验证页或无身份的页面
+  记 `failed`，下次照常重试；查无记录记 `not_found`、身份不符记 `mismatch`，默认不再查，`--retry-all` 时重查。
+- **执行**：默认只统计待查底盘数，不发请求；获授权后加 `--apply`，沿用采集排他锁与请求节流，逐条提交，
+  连续失败 3 次恢复默认间隔、20 次停止；`--limit` 限制本次查询数。实际写库后自动刷新持久收录统计（`collection_inventory`
+  同样读取 `chassis_products` 判定改装整车动力，`chassis_energy.py` 已纳入统计规则签名）。结果与判定覆盖写入
+  `var/runs/<时间>-chassis-energy/result.json`。只写 `chassis_products`，不改公告记录、PDF 解析字段和原件。
 
 ### 下载记录与数据目录
 
@@ -841,6 +869,8 @@ cp data/vehicle_profiles.example.json data/vehicle_profiles.json
 ├── miit_gonggao/
 │   ├── core.py                # 公告查询、参数页 PDF 下载、统一节流与重试
 │   ├── images.py              # 详情页原图、同源会话、图片校验与索引
+│   ├── photo_refresh.py       # 重新发布后把已有图库更新到当前批次（gonggao photos refresh）
+│   ├── chassis_energy.py      # 改装车按引用底盘公告判定动力（gonggao chassis-energy）
 │   ├── jianmian.py            # 减免购置税/车船税目录抓取、解析、SQLite 与 Excel
 │   └── review_export.py       # 公告参数页 PDF 转公告参数 Excel
 ├── benchmark/                 # 竞品对标

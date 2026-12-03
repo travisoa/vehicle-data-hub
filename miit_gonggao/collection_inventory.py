@@ -17,6 +17,9 @@ from zoneinfo import ZoneInfo
 
 from scripts import announcement_catalog_gap as G
 from miit_gonggao import collection_tracking as T
+from miit_gonggao.chassis_energy import (
+    ENERGY_SOURCE as CHASSIS_ENERGY_SOURCE, load_chassis_products, vehicle_energy_from_chassis,
+)
 from miit_gonggao.collection_coverage import best_model_outcomes, coverage_buckets
 from miit_gonggao.collection_recovery import recovery_summary
 from miit_gonggao.core import safe_part
@@ -394,6 +397,7 @@ def compute_inventory(db_path: Path, catalog_db: Path, cache_dir: Path, pdf_root
         evidence = T.scope_evidence(con)
         latest_batch = T.latest_formal_batch(con)
         coverage = coverage_buckets(con, catalog_db)
+        chassis_products = load_chassis_products(con)
         slots = []
         if last_run:
             slots = con.execute(
@@ -465,6 +469,10 @@ def compute_inventory(db_path: Path, catalog_db: Path, cache_dir: Path, pdf_root
         if found and found['fields']:
             energy, esource = normalize_energy(found['fields'].get('fuel_type', ''), found['name'] or name,
                                                found['fields'].get('model_full', ''), cat_energy)
+            if energy == '未知':
+                derived = vehicle_energy_from_chassis(found['fields'], chassis_products)
+                if derived.energy:
+                    energy, esource = derived.energy, CHASSIS_ENERGY_SOURCE
         else:
             energy, esource = normalize_energy('', name, '', cat_energy)
         # A later out-of-scope fuel batch must not hide an authorized non-NEV occurrence.
@@ -582,7 +590,7 @@ def compute_inventory(db_path: Path, catalog_db: Path, cache_dir: Path, pdf_root
         'method': [
             '证据范围仅为通过完整性校验的本地批次缓存，不声明覆盖官方实时全集；过期缓存保留并单独标记。',
             f'产品按产品ID去重；新能源取最大批次；燃油及能源未确认取已出现的{NON_NEV_BATCH_LABEL}批次中的最大批次。',
-            '范围和能源复用classify_vehicle/normalize_energy；能源未确认保留为候选，不等于已确认符合收录条件。',
+            '范围和能源复用classify_vehicle/normalize_energy，未写明动力的改装整车复用chassis_energy按引用底盘判定；能源仍未确认的保留为候选，不等于已确认符合收录条件。',
             '文档检查路径边界、实际大小、%PDF文件头和解析状态；不重算PDF SHA-256，不证明文件完整哈希一致。',
             '目录六桶复用collection_coverage，为独立型号维度和业务记录结局，不与产品ID、事件计数相加。',
             '事件复用event_scope和in_window；历史型号别名只关联其真实出现批次，不作别名与批次的交叉组合。',

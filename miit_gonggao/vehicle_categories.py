@@ -98,8 +98,9 @@ def normalize_energy(fuel_type: str, product_name: str, model_full: str,
     catalog = (catalog_energy or "").strip()
     catalog_hybrid = next((value for keyword, value in _ENERGY_KEYWORDS
                            if keyword in catalog and value in ('增程式', '插电式混合动力')), None)
-    if "混合动力" in fuel or "双燃料" in fuel:
-        # 「汽油/电混合动力」等：靠产品名区分插电 / 增程 / 普通混动
+    if "混合动力" in fuel or ("电" in fuel and ("双燃料" in fuel or "两用燃料" in fuel)):
+        # 「汽油/电混合动力」「汽油/电双燃料」等含电组合：靠产品名区分插电 / 增程 / 普通混动；
+        # 「柴油/LNG双燃料」等不含电的化石燃料组合不进此分支，按下方燃油归类。
         for keyword, value in _ENERGY_KEYWORDS:
             if keyword in text and value in ("增程式", "插电式混合动力"):
                 return value, "fuel_type+product_name"

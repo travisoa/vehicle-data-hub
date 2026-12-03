@@ -27,7 +27,7 @@ TZ = ZoneInfo('Asia/Shanghai')
 LOGIC_FILES = (
     'miit_gonggao/collection_status.py', 'miit_gonggao/collection_inventory.py',
     'miit_gonggao/collection_coverage.py', 'miit_gonggao/collection_tracking.py',
-    'miit_gonggao/collection_recovery.py',
+    'miit_gonggao/collection_recovery.py', 'miit_gonggao/chassis_energy.py',
     'miit_gonggao/core.py',
     'miit_gonggao/vehicle_categories.py', 'miit_gonggao/vehicle_classification.py',
     'scripts/announcement_catalog_gap.py',
@@ -456,10 +456,11 @@ def refresh_status(db_path: Path = ROOT / 'data/announcement_site.sqlite', *, ca
 
 
 def refresh_after_collection(db_path: Path, *, catalog_db: Path | None = None, pdf_root: Path | None = None,
+                             cache_dir: Path | None = None,
                              run_id: int | None = None, reason: str = 'collection') -> dict | None:
     """在业务事务提交后调用；统计失败不能修改或掩盖已提交的采集结局。"""
     try:
-        result = refresh_status(db_path, catalog_db=catalog_db, pdf_root=pdf_root,
+        result = refresh_status(db_path, catalog_db=catalog_db, pdf_root=pdf_root, cache_dir=cache_dir,
                                 run_id=run_id, reason=reason)
     except Exception as exc:
         print(f'收录统计更新失败，保留上一记录：{type(exc).__name__}: {exc}', file=sys.stderr)

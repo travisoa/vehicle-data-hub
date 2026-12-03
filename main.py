@@ -11,6 +11,8 @@
     python3 main.py gonggao status                  # 读取持久收录统计；--refresh 显式更新
     python3 main.py gonggao reparse                 # 解析器升级后刷新存量解析字段；默认预览，--apply 写入
     python3 main.py gonggao restore-site --snapshot <站点库>  # 离线灾难恢复到空环境；默认预览
+    python3 main.py gonggao photos refresh          # 已有图库的公告重新发布后更新到当前批次；默认预览，--apply 取图
+    python3 main.py gonggao chassis-energy          # 动力未写明的改装车按底盘公告判定；默认统计，--apply 查询
     python3 main.py gonggao query <车型> --download  # 工信部公告查询完整 CLI
     python3 main.py gonggao collect --republished-from-status  # 正式发布重发 -> 刷新已有参数页
     python3 main.py gonggao changes --model-code <型号>  # 变更扩展公示只读查询（提前了解，不下载）
@@ -433,6 +435,14 @@ def main(argv: list[str] | None = None) -> int:
             from miit_gonggao import collection_reparse
 
             return collection_reparse.main(rest[1:])
+        if rest and rest[0] == "photos":
+            from miit_gonggao import photo_refresh
+
+            return photo_refresh.main(rest[1:])
+        if rest and rest[0] == "chassis-energy":
+            from miit_gonggao import chassis_energy
+
+            return chassis_energy.main(rest[1:])
         if rest[:2] == ["jianmian", "sync"]:
             return _sync_catalog(rest)
         return gonggao_core.main(rest)

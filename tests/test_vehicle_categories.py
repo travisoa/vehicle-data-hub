@@ -1,7 +1,7 @@
 """频道映射：国标型号按类别代号，进口车厂家型号不取数字，产品名写明乘用车时优先。"""
 import pytest
 
-from miit_gonggao.vehicle_categories import derive_channel
+from miit_gonggao.vehicle_categories import derive_channel, normalize_energy
 
 
 @pytest.mark.parametrize("model,name,hint,expected", [
@@ -25,3 +25,15 @@ def test_channel_follows_gb_code_then_explicit_name_then_catalog_for_imports(mod
 
 def test_official_category_still_decides_when_scope_relies_on_it():
     assert derive_channel("IMPORT", "", catalog_category="乘用车") == ("passenger", None)
+
+
+@pytest.mark.parametrize("fuel,name,expected", [
+    ("柴油/LNG双燃料", "重型半挂牵引车", ("燃油", "fuel_type")),
+    ("汽油/CNG两用燃料", "轿车", ("燃油", "fuel_type")),
+    ("双燃料", "载货汽车", ("燃油", "fuel_type")),
+    ("汽油/电双燃料", "轿车", ("混合动力", "fuel_type")),
+    ("汽油/电双燃料", "插电式混合动力轿车", ("插电式混合动力", "fuel_type+product_name")),
+    ("柴油/电两用燃料", "载货汽车", ("混合动力", "fuel_type")),
+])
+def test_dual_fuel_without_electricity_is_fossil_while_electric_dual_fuel_is_hybrid(fuel, name, expected):
+    assert normalize_energy(fuel, name, "", "") == expected

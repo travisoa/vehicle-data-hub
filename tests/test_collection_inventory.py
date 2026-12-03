@@ -154,6 +154,28 @@ def test_fuel_and_unknown_follow_new_batches_from_408_onward(data):
         assert rows[pid]['model_code'] == f'TEST1000{pid}NEW'
 
 
+def test_converted_vehicle_energy_follows_the_referenced_chassis(data):
+    """改装整车自身没写动力时，与站点构库一样按 chassis_products 里引用底盘的燃料判定。"""
+    from miit_gonggao import chassis_energy, collection_status
+
+    assert 'miit_gonggao/chassis_energy.py' in collection_status.LOGIC_FILES
+    refs = [{'product_id': '3316095', 'model_code': 'CA1180P62K1L4A1E6', 'category': '二类',
+             'product_name': '载货汽车底盘'}]
+    row = product('Y1', 'ZZ5187XXY', name='厢式运输车', batch=412)
+    data.announcement(row, fields={'fuel_type': '', 'chassis_references': json.dumps(refs, ensure_ascii=False)})
+    data.cache_batch(412, [row])
+
+    def totals():
+        return {key: value['total'] for key, value in data.compute()[0]['in_scope_totals'].items()}
+
+    assert totals() == {'nev': 0, 'fuel_authorized': 0, 'unknown_authorized': 1}  # 业务库还没有底盘表
+    with sqlite3.connect(data.db) as con:
+        chassis_energy.ensure_schema(con)
+        con.execute("INSERT INTO chassis_products(product_id,model_code,batch,data_tag,fuel_type,status,checked_at) "
+                    "VALUES('3316095','CA1180P62K1L4A1E6',409,'D','柴油','ok','2026-09-12')")
+    assert totals() == {'nev': 0, 'fuel_authorized': 1, 'unknown_authorized': 0}
+
+
 def test_fuel_before_408_stays_outside_even_if_seen_again_later(data):
     data.cache_batch(407, [product('fuel', name='混合动力载货汽车', batch=407)])
     summary, candidates = data.compute()

@@ -82,6 +82,7 @@ def database_lock(site_db: Path):
 
 
 def refresh_collection_status(db_path: Path | None, *, catalog_db: Path, pdf_root: Path,
+                              cache_dir: Path | None = None,
                               run_id: int | None = None, reason: str = "collection") -> None:
     """已提交批次的统计收尾；失败不得掩盖采集结果或原始中断异常。
 
@@ -92,7 +93,7 @@ def refresh_collection_status(db_path: Path | None, *, catalog_db: Path, pdf_roo
     try:
         from miit_gonggao.collection_status import refresh_after_collection
 
-        refresh_after_collection(db_path, catalog_db=catalog_db, pdf_root=pdf_root,
+        refresh_after_collection(db_path, catalog_db=catalog_db, pdf_root=pdf_root, cache_dir=cache_dir,
                                  run_id=run_id, reason=reason)
     except Exception as exc:
         print(f"收录统计更新失败（采集记录已保留，旧统计可能过期）：{type(exc).__name__}: {exc}",
