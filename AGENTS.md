@@ -154,6 +154,9 @@ Website 独占写入其派生站点库、前后端、站点构建/部署产物�
 
 - 数据源：装备中心 col1691 正式发布文章（标题含《减免车辆购置税的新能源汽车车型目录》），附件 .doc 解析后入 `data/jianmian_catalog.sqlite`，附件缓存在 `downloads/jianmian/<文章ID>_公告第N批/`（目录名 ID 前缀是缓存键锚点，旧版纯ID目录会自动迁移）
 - 附件按批次自动命名（购置税目录第28批.doc / 车船税目录第83批.doc / 公告第404批附件.doc），派生缓存同步改名；目录内 `manifest.json` 维护 URL名->本地名 映射。`--force` 会重新下载并删除 `.html`/`.lo.docx`/`.word.docx` 再解析，不要手工改目录/文件名绕过它；存量迁移用 `jianmian rename`
+- `main.py gonggao jianmian sync` 让目录库有变更时，收尾先把新目录参数（通用名称、续驶里程、燃料消耗量、电池质量、储电量）
+  并入业务库既有公告，再刷新收录统计。与 `collect` 开头的回填同一实现（`collection.backfill_catalog_fields`），只补空值、
+  不覆盖已有取值；业务库不存在时跳过，正被采集占用时不等待，留给下一次 `collect` 开头补。回填只写本地业务库，不请求、不下载
 - 解析依赖 macOS `textutil`（.doc 转 HTML）；表格被压平成单段，行重建依赖型号/企业名锚点，详见 `miit_gonggao/jianmian.py` 模块注释
 - 入库全部新能源车型表（乘用车/客车/货车/专用车，表头含 型号+续航/电池；通用名称仅乘用车表有），截至2026-06 购置税目录第1~30批全量覆盖
 - `articles` 表带 `status/error/row_count`：目录附件解析 0 行记 `zero_rows`、异常记 `error`，都不算已同步、下次 sync 默认重试；解析异常时先 rollback 再标 `error`，不提交半截 DELETE。部分附件成功、部分 0 行时写入成功附件并保留其余旧行，整篇仍标 `zero_rows`。空嗅探先完整解析（避免标题靠后的真目录被标成 `ok`/0 行）；`.docx` 精确转换失败时按 `zero_rows` 重试，不能标成「无目录附件」（仅 textutil html 不算已转出）。docx 已转出但仍无目录标题的按非目录跳过，不把整篇钉在 `zero_rows`。只有明确的「目录」/「推荐」才在嗅探阶段跳过。全文都是非目录附件时标 `ok`+「无目录附件」。旧库（status 为 NULL）视为已同步

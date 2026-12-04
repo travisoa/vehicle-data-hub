@@ -830,6 +830,32 @@ def backfill_catalog_fields(conn: sqlite3.Connection, catalog_db: Path) -> int:
     return updated
 
 
+def backfill_after_catalog_sync(site_db: Path, catalog_db: Path) -> int | None:
+    """目录同步写库后，把新同步的目录参数并入既有公告；与 collect 开头的回填相同，只补空值。
+
+    业务库不存在时跳过；正被采集占用时不等待，留给下一次 collect 开头补。失败只提示，不掩盖同步结果。
+    """
+    if not site_db.is_file():
+        return None
+    try:
+        with database_lock(site_db), closing(sqlite3.connect(site_db)) as conn:
+            tables = {name for (name,) in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+            if not {"announcements", "announcement_fields"} <= tables:
+                return None
+            updated = backfill_catalog_fields(conn, catalog_db)
+            conn.commit()
+    except RuntimeError as exc:
+        print(f"业务库正被采集占用，目录参数留到下一次 collect 开头补齐：{exc}", file=sys.stderr, flush=True)
+        return None
+    except Exception as exc:
+        print(f"目录参数并入业务库失败（目录同步结果已保留，下一次 collect 开头会再补）："
+              f"{type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+        return None
+    if updated:
+        print(f"已把新同步的目录参数补进 {updated} 份既有公告。", flush=True)
+    return updated
+
+
 def catalog_main(argv: list[str] | None = None, *, source: AnnouncementSource = OFFICIAL) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__,

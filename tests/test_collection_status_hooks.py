@@ -188,6 +188,80 @@ def test_catalog_sync_only_refreshes_changed_database(tmp_path, monkeypatch, ref
         assert refresh_calls[0][0] == catalog.parent / "announcement_site.sqlite"
 
 
+def _site_with_announcements(site_db: Path, fields_by_model: dict[str, dict]) -> None:
+    with closing(sqlite3.connect(site_db)) as conn:
+        seed.ensure_schema(conn)
+        for index, (model, fields) in enumerate(fields_by_model.items()):
+            vid = seed.upsert_vehicle(conn, {"model_code": model, "common_name": "", "catalog": "目录", "batch": "36",
+                                             "category": "乘用车", "seq": "", "company": "测试企业"})
+            cursor = conn.execute("INSERT INTO announcements(source_product_id, vehicle_id, model_code, product_name, "
+                                  "raw_json, first_seen_at) VALUES (?,?,?,?,?,?)",
+                                  (f"P{index}", vid, model, "插电式混合动力轿车", "{}", "2026-12-02"))
+            conn.execute("INSERT INTO announcement_fields(announcement_id, fields_json) VALUES (?, ?)",
+                         (cursor.lastrowid, json.dumps(fields, ensure_ascii=False)))
+        conn.commit()
+
+
+def _fields(site_db: Path) -> dict[str, dict]:
+    with closing(sqlite3.connect(site_db)) as conn:
+        return {model: json.loads(fields) for model, fields in conn.execute(
+            "SELECT a.model_code, f.fields_json FROM announcements a "
+            "JOIN announcement_fields f ON f.announcement_id = a.id")}
+
+
+def _sync_adding_catalog_row(catalog: Path):
+    from miit_gonggao import jianmian
+
+    def sync(_argv):
+        with closing(jianmian.open_db(catalog)) as conn:
+            conn.execute("INSERT INTO catalog_rows(art_id, catalog, batch, model_code, common_name, range_km, "
+                         "fuel_consumption, battery_mass, battery_energy) VALUES (?,?,?,?,?,?,?,?,?)",
+                         ("12928", "减免车辆购置税的新能源汽车车型目录", "36", "SQR7150CHEVM1FA", "ARRIZO 7 CDM",
+                          "116", "4.20", "", "19.527"))
+            conn.commit()
+        return 0
+    return sync
+
+
+def test_catalog_sync_merges_new_catalog_values_into_existing_announcements_before_status(
+        tmp_path, monkeypatch, refresh_calls):
+    from miit_gonggao import jianmian
+
+    catalog = tmp_path / "data" / "jianmian_catalog.sqlite"
+    site_db = tmp_path / "data" / "announcement_site.sqlite"
+    catalog.parent.mkdir()
+    jianmian.open_db(catalog).close()
+    _site_with_announcements(site_db, {"SQR7150CHEVM1FA": {"range_km": "120"}, "ZZ7000BEV": {}})
+    seen_by_status = []
+    monkeypatch.setattr(seed, "refresh_collection_status",
+                        lambda db, **_kwargs: seen_by_status.append(_fields(db)["SQR7150CHEVM1FA"]))
+    monkeypatch.setattr(entry.gonggao_core, "main", _sync_adding_catalog_row(catalog))
+    assert entry.main(["gonggao", "jianmian", "sync", "--db", str(catalog)]) == 0
+    fields = _fields(site_db)
+    # 只补空值：公告已有的续驶里程不被目录覆盖；目录没有的型号不动
+    assert fields["SQR7150CHEVM1FA"] == {"range_km": "120", "common_name": "ARRIZO 7 CDM",
+                                         "fuel_consumption": "4.20", "battery_energy": "19.527"}
+    assert fields["ZZ7000BEV"] == {}
+    assert seen_by_status == [fields["SQR7150CHEVM1FA"]], "统计须在回填之后刷新"
+
+
+def test_catalog_sync_leaves_backfill_to_the_next_collect_while_collection_holds_the_lock(
+        tmp_path, monkeypatch, refresh_calls, capsys):
+    from miit_gonggao import jianmian
+
+    catalog = tmp_path / "data" / "jianmian_catalog.sqlite"
+    site_db = tmp_path / "data" / "announcement_site.sqlite"
+    catalog.parent.mkdir()
+    jianmian.open_db(catalog).close()
+    _site_with_announcements(site_db, {"SQR7150CHEVM1FA": {}})
+    monkeypatch.setattr(entry.gonggao_core, "main", _sync_adding_catalog_row(catalog))
+    with seed.database_lock(site_db):
+        assert entry.main(["gonggao", "jianmian", "sync", "--db", str(catalog)]) == 0
+    assert _fields(site_db)["SQR7150CHEVM1FA"] == {}
+    assert "下一次 collect" in capsys.readouterr().err
+    assert len(refresh_calls) == 1
+
+
 @pytest.mark.parametrize("changed,interrupt", [(False, False), (True, False), (True, True)])
 def test_batch_cache_refreshes_once_after_all_writes(tmp_path, monkeypatch, refresh_calls, changed, interrupt):
     catalog = tmp_path / "data" / "catalog.sqlite"

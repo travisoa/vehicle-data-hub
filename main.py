@@ -412,6 +412,8 @@ def _sync_catalog(argv: list[str]) -> int:
         if _sqlite_revision(catalog_db) != before:
             # 自定义目录库的统计跟随该库，不读取或写入默认活动库。
             site_db = catalog_db.parent / "announcement_site.sqlite"
+            # 续驶里程、电池等目录参数随即并入既有公告，不必等下一次 collect；统计在回填之后刷新。
+            collection.backfill_after_catalog_sync(site_db, catalog_db)
             collection.refresh_collection_status(site_db, catalog_db=catalog_db,
                                                  pdf_root=site_db.parent.parent, reason="catalog_sync")
 

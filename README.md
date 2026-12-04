@@ -630,6 +630,8 @@ Website 构库在原始字段尚未被重新采集或解析替换时，可消费
 目录/型号名单、固定产品清单、近期事件采集在正常或中断收尾提交后更新一次统计。
 近期事件登记及仅更新已解决事件的操作、`main.py gonggao jianmian sync` 的目录库变更、
 批次枚举命令的缓存写入，也在本次操作收尾统一更新；输入未变化时复用已有快照。
+目录库有变更时，`jianmian sync` 在刷新统计之前先把新目录参数并入业务库既有公告（与 `collect` 开头的回填相同，
+只补空值）；业务库正被采集占用时不等待，留给下一次 `collect` 开头补。
 不在每条 PDF 下载后重扫全库。独立 `review_export`/`main.py review` 仅导出文件，
 不回写业务库，不改变收录状态。
 
@@ -700,7 +702,7 @@ Website 的旧采集脚本仅转发，旧业务库与已迁移运行目录是上
 覆盖乘用车、客车、货车、专用车全部类别；通用名称字段仅乘用车表具备），支持反查与导出：
 
 ```bash
-.venv/bin/python main.py gonggao jianmian sync                      # 增量抓取全部批次（约240篇文章，首次耗时较长）
+.venv/bin/python main.py gonggao jianmian sync                      # 增量抓取全部批次（约240篇文章，首次耗时较长）；有变更时把新目录参数补进业务库既有公告
 .venv/bin/python main.py gonggao jianmian search <市场名>            # 检索目录库
 .venv/bin/python main.py gonggao jianmian search <市场名> --resolve  # 经公告接口反查商标与批次
 .venv/bin/python main.py gonggao jianmian search <市场名> --download # 反查后直接下载公告参数页 PDF
