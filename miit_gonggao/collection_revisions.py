@@ -5,6 +5,11 @@
 内容，因此主目录只保留当前下载版本；已发现的旧版本移入上游
 ``downloads/announcement_site/_revisions/``，并写入修订清单。
 
+只处理与当前记录同批次的文件。更早批次的参数页是重新发布前的历史版本，由
+``announcement_versions``（``main.py gonggao versions``）登记并留在原处供网站展示；
+比当前批次还晚的文件说明业务库落后。两者都不移动——历史版本一旦移入 ``_revisions/``，
+登记的路径会失效，``gonggao versions`` 也不再扫描那里。
+
 默认只报告候选项。传入 ``--apply`` 才会移动文件、删除分类索引中的对应
 硬链接并刷新分类统计。
 """
@@ -84,10 +89,24 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _plain_stem(path: Path) -> str:
+    return re.sub(r"_历史(?:下载|快照)(?:_\d+)?$", "", path.stem)
+
+
 def product_id_from_filename(path: Path) -> str:
     """读取统一命名末段的产品 ID，兼容已标记的历史文件名。"""
-    stem = re.sub(r"_历史(?:下载|快照)(?:_\d+)?$", "", path.stem)
-    return stem.rsplit("_", 1)[-1]
+    return _plain_stem(path).rsplit("_", 1)[-1]
+
+
+def batch_from_filename(path: Path) -> str | None:
+    """统一命名 ``<商标>_<型号>_<批次>_<产品ID>.pdf`` 的批次；不合这个格式时为 None。"""
+    match = re.search(r"_(\d{3,4})_[A-Za-z0-9]+$", _plain_stem(path))
+    return str(int(match.group(1))) if match else None
+
+
+def _normalized_batch(value: Any) -> str | None:
+    text = str(value or "").strip()
+    return str(int(text)) if text.isdigit() else None
 
 
 def pdf_metadata(path: Path) -> dict[str, str]:
@@ -126,7 +145,8 @@ def normalized_revision_name(source: Path, metadata: dict[str, str], fallback: s
     return f"{stem}_历史快照_{timestamp}{source.suffix.lower()}"
 
 
-def load_current_documents(db_path: Path) -> dict[str, Path]:
+def load_current_documents(db_path: Path) -> dict[str, tuple[Path, str | None]]:
+    """产品 ID → (当前 PDF 路径, 当前批次)。"""
     # 只读打开：sqlite3.connect 对不存在的路径会静默建一个空库，等于凭空造出一份
     # 会误导其他工具的「公告库」。只读既有权威业务库，这里绝不创建它。
     if not db_path.is_file():
@@ -136,12 +156,13 @@ def load_current_documents(db_path: Path) -> dict[str, Path]:
     connection = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
     try:
         return {
-            product_id: (UPSTREAM_ROOT / relative_path).resolve()
-            for product_id, relative_path in connection.execute(
+            product_id: ((UPSTREAM_ROOT / relative_path).resolve(), _normalized_batch(batch))
+            for product_id, relative_path, batch in connection.execute(
                 """
-                SELECT a.source_product_id, d.relative_path
+                SELECT a.source_product_id, d.relative_path, b.batch
                 FROM announcements AS a
                 JOIN documents AS d ON d.announcement_id = a.id
+                LEFT JOIN batches AS b ON b.id = a.batch_id
                 WHERE d.is_pdf = 1
                 """
             )
@@ -162,22 +183,30 @@ def is_current_path(path: Path, current_paths: set[Path]) -> bool:
     return path in current_paths
 
 
-def collect_candidates(root: Path, current_by_product_id: dict[str, Path]) -> tuple[list[dict[str, Any]], int, int]:
-    current_paths = set(current_by_product_id.values())
+def collect_candidates(
+    root: Path, current_by_product_id: dict[str, tuple[Path, str | None]],
+) -> tuple[list[dict[str, Any]], Counter[str]]:
+    """同批次、内容不同的旧快照；第二个返回值是各类不处理文件的计数。"""
+    current_paths = {path for path, _batch in current_by_product_id.values()}
     candidates: list[dict[str, Any]] = []
-    unmatched = 0
-    aliases = 0
+    skipped: Counter[str] = Counter()
     for source in root.rglob("*.pdf"):
         relative = source.relative_to(root)
         if relative.parts[0] in SKIP_TOP_LEVEL or is_current_path(source.resolve(), current_paths):
             continue
         product_id = product_id_from_filename(source)
-        current = current_by_product_id.get(product_id)
-        if current is None:
-            unmatched += 1
+        entry = current_by_product_id.get(product_id)
+        if entry is None:
+            skipped["unmatched"] += 1
+            continue
+        current, current_batch = entry
+        batch = batch_from_filename(source)
+        # 其他批次的参数页是历史版本（或业务库落后），批次不明的无法判断：一律不动。
+        if batch is None or current_batch is None or batch != current_batch:
+            skipped["other_batch"] += 1
             continue
         if os.path.samefile(source, current):
-            aliases += 1
+            skipped["aliases"] += 1
             continue
         if not current.is_file():
             raise RuntimeError(f"数据库登记的当前 PDF 不存在：{current}")
@@ -211,7 +240,7 @@ def collect_candidates(root: Path, current_by_product_id: dict[str, Path]) -> tu
                 "metadata": metadata,
             }
         )
-    return candidates, unmatched, aliases
+    return candidates, skipped
 
 
 def remove_category_links(category_root: Path, archived_paths: list[Path]) -> int:
@@ -349,11 +378,12 @@ def main() -> int:
     parser.add_argument("--apply", action="store_true", help="执行移动；省略时仅输出候选统计")
     args = parser.parse_args()
     root = args.root.resolve()
-    candidates, unmatched, aliases = collect_candidates(root, load_current_documents(args.db.resolve()))
+    candidates, skipped = collect_candidates(root, load_current_documents(args.db.resolve()))
     kinds = Counter(item["classification"] for item in candidates)
     print(f"历史快照候选: {len(candidates)} ({dict(sorted(kinds.items()))})")
-    print(f"无当前库对应的旧 PDF（不处理）: {unmatched}")
-    print(f"仅路径大小写别名（不处理）: {aliases}")
+    print(f"无当前库对应的旧 PDF（不处理）: {skipped['unmatched']}")
+    print(f"其他批次或批次不明的参数页（历史版本归 gonggao versions，不处理）: {skipped['other_batch']}")
+    print(f"仅路径大小写别名（不处理）: {skipped['aliases']}")
     if not args.apply:
         print("仅预览；加 --apply 执行归档。")
         return 0

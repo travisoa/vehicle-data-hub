@@ -79,6 +79,7 @@ Website 独占写入其派生站点库、前后端、站点构建/部署产物�
 .venv/bin/python main.py gonggao collect --republished-from-status   # 正式发布重发 -> 刷新已有参数页
 .venv/bin/python main.py gonggao collect --republished-batch 409     # 同上，按批次缓存现算
 .venv/bin/python main.py gonggao collect --republished-batch 409 --dry-run  # 只出清单快照，不查接口不下载
+.venv/bin/python main.py gonggao versions [--apply]  # 登记/按当前解析器刷新更早批次的历史版本（只读本地 PDF，写库须授权）
 .venv/bin/python main.py gonggao photos refresh [--apply]  # 重新发布后已有图库更新到当前批次（取图须明确授权）
 .venv/bin/python main.py gonggao chassis-energy [--apply]  # 动力未写明的改装车补查引用底盘燃料（默认只统计）
 .venv/bin/python main.py gonggao detail-pages             # 列出参数页取不到、判不出动力的改装车候选（不请求）

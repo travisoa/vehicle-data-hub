@@ -325,7 +325,7 @@ powershell -ExecutionPolicy Bypass -File scripts\bootstrap.ps1
 | --- | --- |
 | `fetch <车型>...` | 按统一车型档案同时抓取两个来源 |
 | `autohome ...` | 汽车之家配置抓取完整 CLI（`--models`、`--capture-file`、`--cookies`、`--browser-login` 等） |
-| `gonggao ...` | 工信部公告查询完整 CLI（含 `collect`、`query`、`changes`、`profiles`、`jianmian`、`photos refresh`、`chassis-energy`、`detail-pages` 子命令） |
+| `gonggao ...` | 工信部公告查询完整 CLI（含 `collect`、`query`、`changes`、`profiles`、`jianmian`、`photos refresh`、`chassis-energy`、`detail-pages`、`versions` 子命令） |
 | `review <车型/PDF>...` | 公告参数页 PDF 转公告参数 Excel（[详解](#公告参数表review)） |
 | `report <车型> --vs ...` | 口碑与销量竞品对标 HTML 报告（[详解](#竞品对标报告report)） |
 | `profiles` | 列出统一车型档案 |
@@ -560,6 +560,23 @@ Website 构库读取该表判定整车动力，`energy_source` 记为 `chassis_a
   直接把底盘 ID 补作底盘引用，身份不符、查无或失败的不用。参数页自己的引用始终优先；底盘须已在 `chassis_products` 中，
   否则仍判不出。`chassis-energy`、收录统计和 Website 构库共用这条规则，`detail_pages.py` 已纳入统计规则签名，取回后刷新收录统计。
 
+### 公告历史版本
+
+工信部在更高批次重新发布同一产品（产品 ID 不变）时，采集把业务库的当前记录覆盖成新批次，旧批次 PDF 仍留在下载目录原处。
+这些被取代的旧版登记在业务库 `announcement_versions`（产品 ID、批次、路径、大小、哈希、解析字段、解析器指纹、来源），
+供 Website 展示同一公告各批次的参数变化。当前版本仍只在 `announcements`/`documents`/`announcement_fields`。
+
+- **采集时**：`store_announcement` 覆盖当前记录前先把被取代的那一版转存过来（`origin=superseded`），与覆盖在同一个保存点里同进同退；
+  只登记比新批次早的版本，同批次已登记的保持原样。转存的解析字段沿用旧记录入库时的结果，解析器指纹留空，
+  下一次 `gonggao versions --apply` 会按当前解析器重算；Website 构库报告的 `versions.stale_parser` 计数提示还有多少没刷新。
+- **存量补登**：`main.py gonggao versions` 扫描下载目录里同一产品 ID 比当前批次更早的 PDF（`origin=disk_scan`），
+  默认只预览统计，不改库；获授权后加 `--apply` 解析并写入，`--limit N` 分段、`--workers N` 控制本地解析进程数。
+  同一产品同一批次有多份文件时取规范命名的那份。登记时记下解析器指纹，解析器更新后再跑一次 `--apply` 会按当前解析器刷新这些旧版的字段，
+  免得新旧两版因解析器不同而比出假差异。
+- **边界**：与当前同批次、内容不同的文件是同一版的修订快照，归 `collection_revisions`；比当前批次还晚的文件说明业务库落后，
+  只报告不登记。写入沿用采集排他锁，有未完成采集时拒绝执行；计划和结果写在 `var/runs/<时间>-versions/summary.json`
+  （`phase=prepared` 只表示计划已保存）。只读本地已有 PDF，不发请求、不下载更早批次，也不移动、删除任何文件或改当前记录。
+
 ### 下载记录与数据目录
 
 | 资产 | 上游路径 |
@@ -653,6 +670,8 @@ Website 的旧采集脚本仅转发，旧业务库与已迁移运行目录是上
 原始备份在 Website 的 `var/migrations/collection-upstream-20260912/`；不能覆盖后续新增记录。
 
 修订归档使用 `python -m miit_gonggao.collection_revisions`，默认预览，明确授权后才加 `--apply`。
+它只把与当前记录同批次、内容不同的旧快照移入 `_revisions/`；更早批次的参数页是历史版本（见「公告历史版本」），
+比当前批次还晚的说明业务库落后，按文件名批次判断，两者都不移动，否则 `announcement_versions` 登记的路径会失效。
 
 ### 公告批次枚举缓存
 

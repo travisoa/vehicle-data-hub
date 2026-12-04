@@ -170,6 +170,22 @@ CREATE TABLE IF NOT EXISTS run_models (
     error TEXT,
     PRIMARY KEY (run_id, vehicle_id)
 );
+-- 同一产品 ID 在更早批次的公告参数页。当前版本仍只在 announcements/documents/announcement_fields；
+-- 这里只存被重新发布取代的旧版，由 announcement_versions 模块登记（见该模块说明）。
+CREATE TABLE IF NOT EXISTS announcement_versions (
+    id INTEGER PRIMARY KEY,
+    source_product_id TEXT NOT NULL,
+    batch TEXT NOT NULL,
+    relative_path TEXT NOT NULL,
+    bytes INTEGER NOT NULL,
+    sha256 TEXT,
+    fields_json TEXT NOT NULL,
+    parse_error TEXT,
+    parser_sha256 TEXT,
+    origin TEXT NOT NULL,
+    registered_at TEXT NOT NULL,
+    UNIQUE (source_product_id, batch)
+);
 CREATE INDEX IF NOT EXISTS idx_announcements_vehicle ON announcements(vehicle_id);
 CREATE INDEX IF NOT EXISTS idx_announcements_brand ON announcements(brand_id);
 CREATE INDEX IF NOT EXISTS idx_announcements_batch ON announcements(batch_id);
@@ -648,6 +664,7 @@ def store_announcement(
     catalog_db: Path,
     source: AnnouncementSource = OFFICIAL,
 ) -> StoreOutcome:
+    from miit_gonggao.announcement_versions import record_superseded
     from miit_gonggao.images import publish_images, record_image_failure
 
     product_id = source_product_id(row)
@@ -736,6 +753,8 @@ def store_announcement(
 
         conn.execute("SAVEPOINT store_announcement")
         try:
+            # 更高批次重新发布会覆盖当前记录：先把被取代的那一版转存为历史版本，与覆盖同进同退。
+            record_superseded(conn, product_id, batch, utc_now())
             brand_id = get_or_create_id(conn, "brands", trademark)
             batch_id = get_or_create_id(conn, "batches", batch, "batch")
             conn.execute(
