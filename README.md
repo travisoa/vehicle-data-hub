@@ -730,7 +730,7 @@ Word 通道要在 `~/Library/Group Containers/UBF8T346G9.Office/` 下建临时�
 
 `sync` 在 `articles` 表中记录每篇文章的 `status/error/row_count`：目录附件解析出 0 行标记为
 `zero_rows`，异常标记为 `error`，两者均不计为已同步，下次 `sync` 默认重试。解析异常会先回滚
-再标状态，避免半截 DELETE 清掉旧行；部分附件成功时写入成功附件并保留其余旧行。空嗅探先完整解析；`.docx` 精确转换失败时按 `zero_rows` 重试（仅 textutil html 不算已转出），docx 已转出但仍无目录标题的按非目录跳过。
+再标状态，避免半截 DELETE 清掉旧行；部分附件成功时写入成功附件并保留其余旧行。空嗅探先完整解析；`.docx` 精确转换失败时按 `zero_rows` 重试（仅 textutil html 不算已转出），docx 已转出后，嗅探与全文均无有效目录标题（空白、仅「目录」或推荐车型目录）时按非目录跳过，任一有有效标题但零行仍重试。
 `--force` 会重新下载并删除 `.html` / `.lo.docx` / `.word.docx` 后再解析。
 
 附件文件与缓存目录按批次自动命名（原始 cms 哈希名与文章 ID 不具可读性）：目录形如

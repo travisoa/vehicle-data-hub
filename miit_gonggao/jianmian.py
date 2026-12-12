@@ -821,10 +821,10 @@ def looks_like_failed_catalog(
     """
     if not converted:
         return True
-    if catalog.strip():
-        return True
-    hint = (catalog_hint or "").strip()
-    return bool(hint) and not is_non_catalog_peek(hint)
+    # 公告正文的目录页也会被全文解析器识别为「目录」。任一路径取到
+    # 真目录标题则仍须重试，不能让另一路的退化标题掩盖解析失败。
+    return any((title or "").strip() and not is_non_catalog_peek(title)
+               for title in (catalog, catalog_hint))
 
 
 def parse_catalog_html(html_path: Path) -> tuple[str, str, list[dict[str, Any]]]:
@@ -1164,7 +1164,10 @@ def command_sync(args: argparse.Namespace) -> int:
                             continue
                     catalog, batch, rows = parse_catalog_docx(docx_path)
                 if not rows and html_path:
-                    catalog, batch, rows = parse_catalog_html(html_path)
+                    html_catalog, html_batch, rows = parse_catalog_html(html_path)
+                    # 两种解析都为零行时，HTML 的退化标题不能覆盖 docx 已读到的税收目录名。
+                    if rows or not catalog.strip() or is_non_catalog_peek(catalog):
+                        catalog, batch = html_catalog, html_batch
                 if rows:
                     doc_path = rename_attachment(
                         doc_path, url_name, friendly_attachment_stem(catalog, batch)

@@ -159,7 +159,7 @@ Website 独占写入其派生站点库、前后端、站点构建/部署产物�
   不覆盖已有取值；业务库不存在时跳过，正被采集占用时不等待，留给下一次 `collect` 开头补。回填只写本地业务库，不请求、不下载
 - 解析依赖 macOS `textutil`（.doc 转 HTML）；表格被压平成单段，行重建依赖型号/企业名锚点，详见 `miit_gonggao/jianmian.py` 模块注释
 - 入库全部新能源车型表（乘用车/客车/货车/专用车，表头含 型号+续航/电池；通用名称仅乘用车表有），截至2026-06 购置税目录第1~30批全量覆盖
-- `articles` 表带 `status/error/row_count`：目录附件解析 0 行记 `zero_rows`、异常记 `error`，都不算已同步、下次 sync 默认重试；解析异常时先 rollback 再标 `error`，不提交半截 DELETE。部分附件成功、部分 0 行时写入成功附件并保留其余旧行，整篇仍标 `zero_rows`。空嗅探先完整解析（避免标题靠后的真目录被标成 `ok`/0 行）；`.docx` 精确转换失败时按 `zero_rows` 重试，不能标成「无目录附件」（仅 textutil html 不算已转出）。docx 已转出但仍无目录标题的按非目录跳过，不把整篇钉在 `zero_rows`。只有明确的「目录」/「推荐」才在嗅探阶段跳过。全文都是非目录附件时标 `ok`+「无目录附件」。旧库（status 为 NULL）视为已同步
+- `articles` 表带 `status/error/row_count`：目录附件解析 0 行记 `zero_rows`、异常记 `error`，都不算已同步、下次 sync 默认重试；解析异常时先 rollback 再标 `error`，不提交半截 DELETE。部分附件成功、部分 0 行时写入成功附件并保留其余旧行，整篇仍标 `zero_rows`。空嗅探先完整解析（避免标题靠后的真目录被标成 `ok`/0 行）；`.docx` 精确转换失败时按 `zero_rows` 重试，不能标成「无目录附件」（仅 textutil html 不算已转出）。docx 已转出后，嗅探与全文均无有效目录标题（空白、仅「目录」或推荐车型目录）时按非目录跳过，任一有有效标题但零行仍重试，不把整篇钉在 `zero_rows`。只有明确的「目录」/「推荐」才在嗅探阶段跳过。全文都是非目录附件时标 `ok`+「无目录附件」。旧库（status 为 NULL）视为已同步
 - 解析主路径：textutil 廉价嗅探附件是否目录 → 目录附件经 `convert_doc_to_docx` 转 .docx 按真实表格精确解析；转换器优先级 LibreOffice headless（`.lo.docx` 缓存，无窗口）> 本机 Microsoft Word（`.word.docx` 缓存，会调起 Word；在其沙盒容器 `~/Library/Group Containers/UBF8T346G9.Office/` 内转换、不弹授权框）；两者都没有时退回压平文本启发式重建。缓存命中不再调用任何转换器（`--force` 除外）；LibreOffice 失败/超时（`SOFFICE_TIMEOUT`=300s，大合刊附件可能超）自动回退 Word
 - 2020~2022 年的《新能源汽车推广应用推荐车型目录》表头无"通用名称"列，不入库（警告跳过属预期）
 - 典型用途：新车只知道市场名时 `jianmian search <市场名> --resolve` 反查公告型号与商标，再沉淀进车型档案

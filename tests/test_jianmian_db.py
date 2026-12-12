@@ -220,6 +220,10 @@ def test_is_non_catalog_peek():
 
 
 def test_looks_like_failed_catalog():
+    assert not jianmian.looks_like_failed_catalog(catalog="目录", catalog_hint="")
+    assert not jianmian.looks_like_failed_catalog(catalog="新能源汽车推广应用推荐车型目录", catalog_hint="")
+    assert jianmian.looks_like_failed_catalog(catalog="目录", catalog_hint="减免车辆购置税的新能源汽车车型目录")
+    assert jianmian.looks_like_failed_catalog(catalog="目录", catalog_hint="", converted=False)
     assert jianmian.looks_like_failed_catalog(catalog="", catalog_hint="") is False
     assert jianmian.looks_like_failed_catalog(catalog="", catalog_hint="目录") is False
     assert jianmian.looks_like_failed_catalog(
@@ -235,6 +239,29 @@ def test_looks_like_failed_catalog():
     assert jianmian.looks_like_failed_catalog(
         catalog="", catalog_hint="目录", converted=False
     ) is True
+
+
+@pytest.mark.parametrize("docx_title,html_title,expected", [
+    ("目录", "目录", "ok"),
+    ("减免车辆购置税的新能源汽车车型目录", "目录", "zero_rows"),
+    ("目录", "减免车辆购置税的新能源汽车车型目录", "zero_rows"),
+])
+def test_sync_checks_both_full_titles_after_empty_peek(tmp_path, monkeypatch, docx_title, html_title, expected):
+    article = _article()
+    monkeypatch.setattr(jianmian, "list_articles", lambda **kw: [article])
+    monkeypatch.setattr(jianmian, "article_attachments", lambda a: ["https://example.com/a.doc"])
+    monkeypatch.setattr(jianmian, "download_attachment", lambda *a, **kw: tmp_path / "a.doc")
+    monkeypatch.setattr(jianmian, "doc_to_html", lambda *a, **kw: tmp_path / "a.html")
+    monkeypatch.setattr(jianmian, "convert_doc_to_docx", lambda *a, **kw: tmp_path / "a.docx")
+    monkeypatch.setattr(jianmian, "peek_catalog_info", lambda p: ("", ""))
+    monkeypatch.setattr(jianmian, "peek_catalog_info_docx", lambda p: ("", ""))
+    monkeypatch.setattr(jianmian, "parse_catalog_docx", lambda p: (docx_title, "", []))
+    monkeypatch.setattr(jianmian, "parse_catalog_html", lambda p: (html_title, "", []))
+    monkeypatch.setattr(jianmian, "rename_attachment", lambda path, *a: path)
+    args = SimpleNamespace(cache_dir=tmp_path, db=tmp_path / "test.sqlite", max_pages=1, max_articles=1, force=False)
+    assert jianmian.command_sync(args) == (0 if expected == "ok" else 1)
+    with sqlite3.connect(args.db) as conn:
+        assert conn.execute("select status from articles").fetchone() == (expected,)
 
 
 def test_store_article_rolls_back_delete_on_insert_failure(tmp_path):
